@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMH Telemetry Simulator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif}main{width:min(1120px,92vw);margin:2rem auto}h1,h2,p{margin:0 0 .7rem}h1{font-size:clamp(1.9rem,5vw,3.3rem);line-height:1.12}h2{font-size:1.15rem}button,input,select{font:inherit}button,select{cursor:pointer}button:disabled{cursor:default;opacity:.55}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #e36a36;outline-offset:3px}.notice{font-size:.86rem;margin-bottom:1.2rem}.row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}.panel{min-width:0}pre{overflow:auto}canvas{max-width:100%;height:auto}
+body{background:#08131c;color:#e8f4fa}h1{letter-spacing:-.045em}.notice,.muted{color:#acc0cb}.status{font-family:monospace;color:#8ff1df}.panel{background:#10232f;border:1px solid #284453;padding:1rem;border-radius:10px}.layout{display:grid;grid-template-columns:3fr 2fr;gap:1rem;margin-top:1rem}.toolbar{justify-content:space-between}button,select{color:#ecf8fa;background:#172f3e;border:1px solid #567483;border-radius:6px;padding:.4rem .7rem}#run{background:#8ff1df;color:#08131c;border-color:transparent;font-weight:700}pre{background:#08131c;padding:1rem;border-radius:6px;color:#a9e6ff;min-height:12rem}canvas{width:100%;display:block}.legend{font-size:.9rem;margin-top:.5rem}.legend span:first-child{color:#8ff1df}.legend span:last-child{color:#ffba81}@media(max-width:720px){.layout{grid-template-columns:1fr}}
+
+</style>
+<main>
+<h1>SMH Telemetry Simulator</h1>
+<p class="notice">Demo de portafolio con información limitada · Señales de ejemplo y entrega local.</p>
+<section class="panel row toolbar" aria-label="Controles del simulador">
+<div class="row"><label for="scenario">Escenario</label><select id="scenario"><option value="steady">Estable</option><option value="drift">Deriva gradual</option><option value="gap">Pérdida intermitente</option></select></div>
+<div class="row"><button id="step">Enviar una muestra</button><button id="run">Iniciar flujo</button></div>
+</section>
+<div class="layout">
+<section class="panel"><h2>Señales recibidas</h2><canvas id="chart" width="640" height="260" aria-label="Serie temporal de las señales A y B"></canvas><p class="legend"><span>● Señal A</span> &nbsp; <span>● Señal B</span></p><p class="status" id="stats" aria-live="polite">En espera de la primera muestra</p></section>
+<section class="panel"><h2>Inspector de entrega</h2><p class="muted">POST /api/telemetry · Ruta de ejemplo, resuelta en el visor.</p><pre id="packet">Envía una muestra para ver el JSON.</pre><p id="response" class="status" role="status">Sin solicitudes</p></section>
+</div></main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+const ctx = $('chart').getContext('2d');
+let timer, sequence=0, missed=0, samples=[];
+function draw(){
+ ctx.clearRect(0,0,640,260);
+ ctx.font='13px monospace';
+ for(let value=0;value<=100;value+=25){
+  const y=238-value*2.16;
+  ctx.fillStyle='#a8beca';ctx.fillText(value,0,y+5);
+  ctx.fillStyle='#2a4657';ctx.fillRect(35,y,600,1);
+ }
+ for(const [key,color] of [['a','#8ff1df'],['b','#ffba81']]){
+  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;
+  let previous=null;
+  samples.forEach((sample,index)=>{
+   if(!sample){previous=null;return}
+   const x=40+index*15,y=238-sample[key]*2.16;
+   if(previous){ctx.beginPath();ctx.moveTo(...previous);ctx.lineTo(x,y);ctx.stroke()}
+   ctx.fillRect(x-1,y-1,3,3);previous=[x,y];
+  });
+ }
+}
+function send(){
+ const index=++sequence, scenario=$('scenario').value;
+ if(scenario==='gap' && index%4===0){
+  missed++;samples.push(null);$('packet').textContent='Sin entrega en esta muestra.';$('response').textContent='Entrega interrumpida';
+ }else{
+  const a=Math.round(51+8*Math.sin(index/4)+(scenario==='drift'?Math.min(index,36):0));
+  const b=Math.round(37+5*Math.cos(index/6));
+  samples.push({a,b});
+  $('packet').textContent=JSON.stringify({muestra:index,senales:{a,b}},null,2);
+  $('response').textContent='202 Accepted · receptor local';
+ }
+ if(samples.length>40)samples.shift();
+ $('stats').textContent=(sequence-missed)+' recibidas · '+missed+' interrumpidas';
+ draw();
+}
+function stop(){clearInterval(timer);timer=undefined;$('run').textContent='Iniciar flujo'}
+$('step').onclick=send;
+$('run').onclick=()=>{if(timer){stop();return}send();timer=setInterval(send,750);$('run').textContent='Pausar flujo'};
+$('scenario').onchange=()=>{stop();sequence=missed=0;samples=[];draw();$('stats').textContent='Escenario listo';$('packet').textContent='Envía una muestra para ver el JSON.';$('response').textContent='Sin solicitudes'};
+draw();
+</script>
+</html>
